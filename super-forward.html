@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f5132" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Супер Форвард</title>
+  <link id="pwa-manifest" rel="manifest" href="" />
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #091d14; font-family: system-ui, -apple-system, sans-serif;
+      touch-action: none;
+    }
+    #game-wrap {
+      position: relative; width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+    }
+    canvas {
+      width: 100%; height: 100%; object-fit: contain; display: block;
+      background: linear-gradient(180deg, #1b6ca8 0%, #56b4e9 55%, #8ce0a8 100%);
+    }
+    #hud {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center;
+      pointer-events: none; z-index: 10;
+    }
+    .pill {
+      background: rgba(9, 29, 20, 0.78); color: #fff; border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 13px;
+      backdrop-filter: blur(4px);
+    }
+    #mute-btn {
+      pointer-events: auto; cursor: pointer; background: rgba(9, 29, 20, 0.85);
+      color: #ffd43b; border: 1px solid rgba(255,212,59,0.5); border-radius: 999px;
+      padding: 6px 12px; font-weight: 700; font-size: 13px;
+    }
+    .overlay {
+      position: fixed; inset: 0; background: rgba(6, 20, 14, 0.82);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; color: #fff; text-align: center; padding: 20px; z-index: 20;
+    }
+    .overlay.hidden { display: none; }
+    .overlay h1 { margin: 0; font-size: clamp(28px, 6vw, 46px); color: #ffd43b; }
+    .overlay p { margin: 0; max-width: 460px; line-height: 1.45; color: #d8f3dc; font-size: 15px; }
+    .btn-primary {
+      background: #22c55e; color: #052e16; border: none; border-radius: 14px;
+      padding: 14px 34px; font-size: 20px; font-weight: 900; cursor: pointer;
+      box-shadow: 0 6px 0 #15803d;
+    }
+    .btn-primary:active { transform: translateY(3px); box-shadow: 0 3px 0 #15803d; }
+
+    /* Зручне керування під два великі пальці */
+    .controls {
+      position: fixed; inset: 0; pointer-events: none; z-index: 15;
+    }
+    .pad-left {
+      position: fixed; left: 16px; bottom: 18px; display: flex; gap: 12px; pointer-events: auto;
+    }
+    .pad-right {
+      position: fixed; right: 16px; bottom: 18px; width: 170px; height: 150px; pointer-events: auto;
+    }
+    .ctrl-btn {
+      width: 68px; height: 68px; border-radius: 20px;
+      background: rgba(255, 255, 255, 0.22); border: 2px solid rgba(255, 255, 255, 0.55);
+      color: #fff; font-size: 26px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(3px); touch-action: none;
+    }
+    .ctrl-btn.active { background: rgba(255, 212, 59, 0.65); color: #091d14; transform: scale(0.95); }
+    #btn-kick { position: absolute; left: 0; bottom: 0; width: 74px; height: 74px; border-radius: 50%; font-size: 28px; }
+    #btn-jump { position: absolute; right: 0; top: 0; width: 86px; height: 86px; border-radius: 50%; font-size: 28px; }
+  </style>
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="game" width="960" height="540"></canvas>
+  </div>
+
+  <div id="hud">
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <div class="pill" id="hud-level">Рівень 1/5</div>
+      <div class="pill" id="hud-lives">❤️ 3</div>
+      <div class="pill" id="hud-trophies">🏆 0/100</div>
+      <div class="pill" id="hud-score">⚽ 0</div>
+    </div>
+    <button id="mute-btn" type="button">🔊 Звук</button>
+  </div>
+
+  <div class="controls">
+    <div class="pad-left">
+      <button class="ctrl-btn" id="btn-left" type="button">◀</button>
+      <button class="ctrl-btn" id="btn-right" type="button">▶</button>
+    </div>
+    <div class="pad-right">
+      <button class="ctrl-btn" id="btn-kick" type="button">⚽</button>
+      <button class="ctrl-btn" id="btn-jump" type="button">▲</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <h1 id="ov-title">Супер Форвард</h1>
+    <p id="ov-desc">Збирай золоті кубки (100 = +1 життя), бий ворогів м'ячем і дійди до фінішних воріт. Клавіатура: A/D або ←/→, W/↑/Space — стрибок, F/X/J — удар.</p>
+    <button class="btn-primary" id="start-btn" type="button">ГРАТИ</button>
+  </div>
+
+  <script>
+    // Вбудований PWA-маніфест для закріплення на екрані
+    (() => {
+      try {
+        const iconSvg = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#15803d"/><circle cx="64" cy="64" r="36" fill="#fff" stroke="#091d14" stroke-width="6"/><polygon points="64,36 86,52 78,80 50,80 42,52" fill="#091d14"/></svg>');
+        const manifest = {
+          name: 'Супер Форвард',
+          short_name: 'Форвард',
+          display: 'standalone',
+          orientation: 'landscape',
+          background_color: '#091d14',
+          theme_color: '#0f5132',
+          icons: [{ src: `data:image/svg+xml,${iconSvg}`, sizes: '128x128', type: 'image/svg+xml' }]
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+        document.getElementById('pwa-manifest').href = URL.createObjectURL(blob);
+      } catch (_) {}
+    })();
+
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    // Безпечний Web Audio API
+    let audioCtx = null, muted = false;
+    function playTone(freq, dur = 0.12, type = 'sine', gainVal = 0.08) {
+      if (muted) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.value = gainVal;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (_) {}
+    }
+
+    document.getElementById('mute-btn').addEventListener('click', () => {
+      muted = !muted;
+      document.getElementById('mute-btn').textContent = muted ? '🔇 Тиша' : '🔊 Звук';
+    });
+
+    const LEVELS = [
+      {
+        name: '1. Розминка на полі',
+        width: 2400,
+        platforms: [
+          { x: 0, y: 470, w: 2400, h: 70, ground: true },
+          { x: 320, y: 370, w: 180, h: 24 },
+          { x: 640, y: 310, w: 200, h: 24 },
+          { x: 1080, y: 360, w: 220, h: 24 },
+          { x: 1550, y: 310, w: 220, h: 24 }
+        ],
+        trophies: [
+          { x: 380, y: 320 }, { x: 440, y: 320 }, { x: 700, y: 260 }, { x: 760, y: 260 },
+          { x: 1140, y: 310 }, { x: 1220, y: 310 }, { x: 1620, y: 260 }, { x: 1980, y: 420 }
+        ],
+        enemies: [
+          { type: 'striker', x: 560, y: 430, minX: 460, maxX: 820 },
+          { type: 'keeper', x: 1160, y: 320, minX: 1085, maxX: 1265 },
+          { type: 'captain', x: 1750, y: 430, minX: 1520, maxX: 1960 }
+        ],
+        goalX: 2240
+      },
+      {
+        name: '2. Броньовані капітани',
+        width: 2650,
+        platforms: [
+          { x: 0, y: 470, w: 980, h: 70, ground: true },
+          { x: 1120, y: 470, w: 1530, h: 70, ground: true },
+          { x: 420, y: 350, w: 200, h: 24 },
+          { x: 820, y: 290, w: 180, h: 24 },
+          { x: 1320, y: 350, w: 240, h: 24 },
+          { x: 1760, y: 280, w: 220, h: 24 }
+        ],
+        trophies: [
+          { x: 470, y: 300 }, { x: 540, y: 300 }, { x: 880, y: 240 }, { x: 1050, y: 390 },
+          { x: 1380, y: 300 }, { x: 1460, y: 300 }, { x: 1830, y: 230 }, { x: 2150, y: 420 }
+        ],
+        enemies: [
+          { type: 'captain', x: 540, y: 310, minX: 425, maxX: 585 },
+          { type: 'referee', x: 850, y: 430, minX: 680, maxX: 950 },
+          { type: 'captain', x: 1420, y: 310, minX: 1325, maxX: 1525 },
+          { type: 'striker', x: 1980, y: 430, minX: 1700, maxX: 2280 }
+        ],
+        goalX: 2480
+      },
+      {
+        name: '3. Суворий арбітр',
+        width: 2850,
+        platforms: [
+          { x: 0, y: 470, w: 2850, h: 70, ground: true },
+          { x: 360, y: 360, w: 190, h: 24 },
+          { x: 740, y: 300, w: 190, h: 24 },
+          { x: 1180, y: 350, w: 220, h: 24 },
+          { x: 1640, y: 290, w: 220, h: 24 },
+          { x: 2120, y: 350, w: 220, h: 24 }
+        ],
+        trophies: [
+          { x: 410, y: 310 }, { x: 800, y: 250 }, { x: 1240, y: 300 }, { x: 1700, y: 240 },
+          { x: 2180, y: 300 }, { x: 2260, y: 300 }, { x: 2450, y: 420 }
+        ],
+        enemies: [
+          { type: 'referee', x: 650, y: 430, minX: 480, maxX: 950 },
+          { type: 'keeper', x: 1250, y: 310, minX: 1185, maxX: 1365 },
+          { type: 'referee', x: 1780, y: 430, minX: 1550, maxX: 2050 },
+          { type: 'captain', x: 2240, y: 430, minX: 2050, maxX: 2520 }
+        ],
+        goalX: 2680
+      },
+      {
+        name: '4. Паркур і воротарі',
+        width: 3050,
+        platforms: [
+          { x: 0, y: 470, w: 720, h: 70, ground: true },
+          { x: 880, y: 420, w: 240, h: 24 },
+          { x: 1260, y: 360, w: 240, h: 24 },
+          { x: 1660, y: 470, w: 620, h: 70, ground: true },
+          { x: 2420, y: 470, w: 630, h: 70, ground: true },
+          { x: 1840, y: 330, w: 220, h: 24 }
+        ],
+        trophies: [
+          { x: 960, y: 370 }, { x: 1340, y: 310 }, { x: 1420, y: 310 },
+          { x: 1900, y: 280 }, { x: 2350, y: 370 }, { x: 2600, y: 420 }
+        ],
+        enemies: [
+          { type: 'keeper', x: 980, y: 380, minX: 885, maxX: 1085 },
+          { type: 'striker', x: 1820, y: 430, minX: 1680, maxX: 2240 },
+          { type: 'captain', x: 2560, y: 430, minX: 2440, maxX: 2780 },
+          { type: 'referee', x: 2720, y: 430, minX: 2540, maxX: 2860 }
+        ],
+        goalX: 2890
+      },
+      {
+        name: '5. Фінал Ліги Чемпіонів',
+        width: 3300,
+        platforms: [
+          { x: 0, y: 470, w: 3300, h: 70, ground: true },
+          { x: 420, y: 350, w: 220, h: 24 },
+          { x: 880, y: 290, w: 220, h: 24 },
+          { x: 1380, y: 340, w: 240, h: 24 },
+          { x: 1920, y: 280, w: 240, h: 24 },
+          { x: 2460, y: 340, w: 240, h: 24 }
+        ],
+        trophies: [
+          { x: 490, y: 300 }, { x: 950, y: 240 }, { x: 1460, y: 290 },
+          { x: 2000, y: 230 }, { x: 2540, y: 290 }, { x: 2950, y: 420 }
+        ],
+        enemies: [
+          { type: 'captain', x: 540, y: 430, minX: 400, maxX: 820 },
+          { type: 'referee', x: 1120, y: 430, minX: 900, maxX: 1360 },
+          { type: 'keeper', x: 1460, y: 300, minX: 1385, maxX: 1585 },
+          { type: 'striker', x: 2140, y: 430, minX: 1850, maxX: 2450 },
+          { type: 'captain', x: 2680, y: 430, minX: 2480, maxX: 2980 },
+          { type: 'referee', x: 2920, y: 430, minX: 2740, maxX: 3100 }
+        ],
+        goalX: 3140
+      }
+    ];
+
+    const state = {
+      running: false,
+      levelIdx: 0,
+      lives: 3,
+      trophies: 0,
+      score: 0,
+      cameraX: 0,
+      kickCooldown: 0,
+      invuln: 0,
+      popups: [],
+      balls: [],
+      cards: [],
+      player: { x: 80, y: 410, w: 36, h: 56, vx: 0, vy: 0, dir: 1, grounded: false },
+      trophiesList: [],
+      enemiesList: []
+    };
+
+    const input = { left: false, right: false, jump: false, kick: false };
+
+    function loadLevel(idx) {
+      const lvl = LEVELS[idx];
+      state.levelIdx = idx;
+      state.cameraX = 0;
+      state.balls = [];
+      state.cards = [];
+      state.popups = [];
+      state.player = { x: 80, y: 400, w: 36, h: 56, vx: 0, vy: 0, dir: 1, grounded: false };
+      state.trophiesList = lvl.trophies.map(t => ({ ...t, collected: false }));
+      state.enemiesList = lvl.enemies.map(e => ({
+        ...e,
+        w: 38, h: 48,
+        vx: e.type === 'referee' ? 2.3 : 1.5,
+        vy: 0,
+        hp: e.type === 'captain' ? 2 : 1,
+        alive: true,
+        cardTimer: 90 + Math.floor(Math.random() * 80),
+        jumpTimer: 60
+      }));
+      updateHud();
+    }
+
+    function addPopup(x, y, text, color = '#ffd43b') {
+      state.popups.push({ x, y, text, color, life: 55 });
+    }
+
+    function updateHud() {
+      document.getElementById('hud-level').textContent = `Рівень ${state.levelIdx + 1}/${LEVELS.length}`;
+      document.getElementById('hud-lives').textContent = `❤️ ${state.lives}`;
+      document.getElementById('hud-trophies').textContent = `🏆 ${state.trophies}/100`;
+      document.getElementById('hud-score').textContent = `⚽ ${state.score}`;
+    }
+
+    function showOverlay(title, desc, btnText, action) {
+      const ov = document.getElementById('overlay');
+      document.getElementById('ov-title').textContent = title;
+      document.getElementById('ov-desc').textContent = desc;
+      const btn = document.getElementById('start-btn');
+      btn.textContent = btnText;
+      btn.onclick = () => {
+        ov.classList.add('hidden');
+        action();
+      };
+      ov.classList.remove('hidden');
+    }
+
+    function startGame() {
+      state.lives = 3;
+      state.trophies = 0;
+      state.score = 0;
+      loadLevel(0);
+      state.running = true;
+      playTone(520, 0.12, 'triangle');
+    }
+
+    document.getElementById('start-btn').addEventListener('click', () => {
+      document.getElementById('overlay').classList.add('hidden');
+      startGame();
+    });
+
+    // Клавіатура
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = true;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') input.jump = true;
+      if (e.code === 'KeyF' || e.code === 'KeyX' || e.code === 'KeyJ' || e.code === 'ShiftLeft') input.kick = true;
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') input.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') input.right = false;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') input.jump = false;
+      if (e.code === 'KeyF' || e.code === 'KeyX' || e.code === 'KeyJ' || e.code === 'ShiftLeft') input.kick = false;
+    });
+
+    // Сенсорні кнопки (pointer + touch)
+    function bindButton(id, key) {
+      const el = document.getElementById(id);
+      const down = (e) => { e.preventDefault(); input[key] = true; el.classList.add('active'); };
+      const up = (e) => { e.preventDefault(); input[key] = false; el.classList.remove('active'); };
+      ['pointerdown', 'touchstart'].forEach(ev => el.addEventListener(ev, down, { passive: false }));
+      ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach(ev => el.addEventListener(ev, up, { passive: false }));
+    }
+    bindButton('btn-left', 'left');
+    bindButton('btn-right', 'right');
+    bindButton('btn-jump', 'jump');
+    bindButton('btn-kick', 'kick');
+
+    function kickBall() {
+      if (state.kickCooldown > 0) return;
+      const p = state.player;
+      state.balls.push({
+        x: p.x + (p.dir > 0 ? p.w + 4 : -18),
+        y: p.y + p.h * 0.55,
+        r: 10,
+        vx: p.dir * 9.5,
+        vy: -2.2,
+        bounces: 5
+      });
+      state.kickCooldown = 18;
+      playTone(340, 0.08, 'square', 0.06);
+    }
+
+    function hurtPlayer() {
+      if (state.invuln > 0) return;
+      state.lives -= 1;
+      state.invuln = 85;
+      playTone(170, 0.22, 'sawtooth', 0.09);
+      addPopup(state.player.x, state.player.y - 12, '-1 ❤️', '#ff6b6b');
+      updateHud();
+      if (state.lives <= 0) {
+        state.running = false;
+        showOverlay('Поразка', 'Вороги зупинили атаку. Спробуй ще раз!', 'Спробувати ще раз', startGame);
+      }
+    }
+
+    function rectsOverlap(a, b) {
+      return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    }
+
+    function update() {
+      if (!state.running) return;
+      const lvl = LEVELS[state.levelIdx];
+      const p = state.player;
+
+      if (state.kickCooldown > 0) state.kickCooldown--;
+      if (state.invuln > 0) state.invuln--;
+
+      const speed = 4.6;
+      if (input.left) { p.vx = -speed; p.dir = -1; }
+      else if (input.right) { p.vx = speed; p.dir = 1; }
+      else { p.vx *= 0.75; }
+
+      if (input.jump && p.grounded) {
+        p.vy = -12.8;
+        p.grounded = false;
+        playTone(620, 0.1, 'sine', 0.07);
+      }
+      if (input.kick) kickBall();
+
+      p.vy += 0.62;
+      p.x += p.vx;
+      p.y += p.vy;
+      if (p.x < 0) p.x = 0;
+      if (p.x > lvl.width - p.w) p.x = lvl.width - p.w;
+
+      p.grounded = false;
+      for (const plat of lvl.platforms) {
+        if (p.vy >= 0 && p.x + p.w > plat.x && p.x < plat.x + plat.w &&
+            p.y + p.h >= plat.y && p.y + p.h - p.vy <= plat.y + 16) {
+          p.y = plat.y - p.h;
+          p.vy = 0;
+          p.grounded = true;
+        }
+      }
+
+      if (p.y > H + 80) hurtPlayer();
+
+      // Кубки (100 = +1 життя)
+      for (const t of state.trophiesList) {
+        if (!t.collected && Math.hypot((p.x + p.w / 2) - t.x, (p.y + p.h / 2) - t.y) < 34) {
+          t.collected = true;
+          state.trophies += 1;
+          state.score += 10;
+          playTone(880, 0.1, 'triangle', 0.08);
+          if (state.trophies >= 100) {
+            state.trophies -= 100;
+            state.lives += 1;
+            addPopup(t.x, t.y - 16, '+1 ЖИТТЯ!', '#4ade80');
+            playTone(1046, 0.25, 'triangle', 0.12);
+          }
+          updateHud();
+        }
+      }
+
+      // М'ячі
+      for (let i = state.balls.length - 1; i >= 0; i--) {
+        const b = state.balls[i];
+        b.vy += 0.35;
+        b.x += b.vx;
+        b.y += b.vy;
+
+        for (const plat of lvl.platforms) {
+          if (b.vy > 0 && b.x + b.r > plat.x && b.x - b.r < plat.x + plat.w &&
+              b.y + b.r >= plat.y && b.y - b.r < plat.y + 14) {
+            b.y = plat.y - b.r;
+            b.vy = -6.5;
+            b.bounces--;
+          }
+        }
+
+        let hitEnemy = false;
+        for (const e of state.enemiesList) {
+          if (!e.alive) continue;
+          if (b.x + b.r > e.x && b.x - b.r < e.x + e.w && b.y + b.r > e.y && b.y - b.r < e.y + e.h) {
+            e.hp -= 1;
+            hitEnemy = true;
+            playTone(260, 0.09, 'square', 0.07);
+            if (e.hp <= 0) {
+              e.alive = false;
+              state.score += 50;
+              addPopup(e.x, e.y - 10, '+50', '#ffd43b');
+              updateHud();
+            } else {
+              addPopup(e.x, e.y - 10, 'ЩИТ!', '#60a5fa');
+            }
+            break;
+          }
+        }
+
+        if (hitEnemy || b.bounces <= 0 || b.x < 0 || b.x > lvl.width || b.y > H) {
+          state.balls.splice(i, 1);
+        }
+      }
+
+      // Вороги
+      for (const e of state.enemiesList) {
+        if (!e.alive) continue;
+
+        if (e.type === 'striker') {
+          const dist = (p.x + p.w / 2) - (e.x + e.w / 2);
+          const spd = Math.abs(dist) < 220 ? 3.2 : 1.5;
+          e.vx = (dist < 0 ? -1 : 1) * spd;
+          e.x += e.vx;
+          if (e.x < e.minX) e.x = e.minX;
+          if (e.x + e.w > e.maxX) e.x = e.maxX - e.w;
+        } else {
+          e.x += e.vx;
+          if (e.x <= e.minX || e.x + e.w >= e.maxX) e.vx *= -1;
+        }
+
+        if (e.type === 'keeper') {
+          e.jumpTimer--;
+          if (e.jumpTimer <= 0 && e.vy === 0) {
+            e.vy = -9.5;
+            e.jumpTimer = 110;
+          }
+          e.vy += 0.5;
+          e.y += e.vy;
+          if (e.y > 422) { e.y = 422; e.vy = 0; }
+        }
+
+        if (e.type === 'referee') {
+          e.cardTimer--;
+          if (e.cardTimer <= 0 && Math.abs(e.x - p.x) < 520) {
+            const dir = p.x < e.x ? -1 : 1;
+            state.cards.push({
+              x: e.x + e.w / 2, y: e.y + 16,
+              vx: dir * 5.2, vy: -1.4,
+              color: Math.random() < 0.35 ? '#ef4444' : '#facc15'
+            });
+            e.cardTimer = 125;
+          }
+        }
+
+        if (rectsOverlap(p, e)) {
+          if (p.vy > 0 && p.y + p.h - p.vy <= e.y + 16) {
+            e.hp -= 1;
+            p.vy = -9.5;
+            if (e.hp <= 0) { e.alive = false; state.score += 50; updateHud(); }
+          } else {
+            hurtPlayer();
+          }
+        }
+      }
+
+      // Картки арбітра
+      for (let i = state.cards.length - 1; i >= 0; i--) {
+        const c = state.cards[i];
+        c.x += c.vx;
+        c.y += c.vy;
+        if (rectsOverlap(p, { x: c.x - 8, y: c.y - 10, w: 16, h: 20 })) {
+          hurtPlayer();
+          state.cards.splice(i, 1);
+          continue;
+        }
+        if (c.x < 0 || c.x > lvl.width) state.cards.splice(i, 1);
+      }
+
+      // Фінішні ворота
+      if (p.x + p.w >= lvl.goalX) {
+        state.running = false;
+        playTone(784, 0.25, 'triangle', 0.1);
+        if (state.levelIdx + 1 < LEVELS.length) {
+          showOverlay('Гол! Рівень пройдено', `Переходимо до: ${LEVELS[state.levelIdx + 1].name}`, 'Наступний рівень', () => {
+            loadLevel(state.levelIdx + 1);
+            state.running = true;
+          });
+        } else {
+          showOverlay('Чемпіон!', `Ти пройшов усі 5 рівнів! Рахунок: ${state.score}`, 'Грати знову', startGame);
+        }
+      }
+
+      state.cameraX = Math.max(0, Math.min(lvl.width - W, p.x - W * 0.35));
+    }
+
+    function draw() {
+      const lvl = LEVELS[state.levelIdx];
+      ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      ctx.translate(-state.cameraX, 0);
+
+      // Платформи
+      for (const plat of lvl.platforms) {
+        ctx.fillStyle = plat.ground ? '#16a34a' : '#15803d';
+        ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(plat.x, plat.y, plat.w, 8);
+      }
+
+      // Фінішні ворота
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(lvl.goalX, 340, 26, 130);
+
+      // Кубки
+      for (const t of state.trophiesList) {
+        if (t.collected) continue;
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#92400e';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText('🏆', t.x - 9, t.y + 5);
+      }
+
+      // Вороги
+      const colors = { captain: '#1d4ed8', referee: '#111827', keeper: '#f97316', striker: '#dc2626' };
+      for (const e of state.enemiesList) {
+        if (!e.alive) continue;
+        ctx.fillStyle = colors[e.type] || '#dc2626';
+        ctx.fillRect(e.x, e.y, e.w, e.h);
+        if (e.type === 'captain' && e.hp > 1) {
+          ctx.strokeStyle = '#93c5fd';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(e.x - 2, e.y - 2, e.w + 4, e.h + 4);
+        }
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(e.type === 'captain' ? 'К' : e.type === 'referee' ? 'А' : e.type === 'keeper' ? 'В' : 'Н', e.x + 14, e.y + 28);
+      }
+
+      // Картки
+      for (const c of state.cards) {
+        ctx.fillStyle = c.color;
+        ctx.fillRect(c.x - 7, c.y - 10, 14, 20);
+      }
+
+      // М'ячі
+      for (const b of state.balls) {
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#091d14';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Гравець
+      const p = state.player;
+      if (state.invuln % 8 < 5) {
+        ctx.fillStyle = '#22c55e';
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath();
+        ctx.arc(p.x + p.w / 2, p.y + 12, 11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Спливаючі підказки
+      for (let i = state.popups.length - 1; i >= 0; i--) {
+        const pop = state.popups[i];
+        ctx.fillStyle = pop.color;
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText(pop.text, pop.x, pop.y);
+        pop.y -= 1;
+        pop.life--;
+        if (pop.life <= 0) state.popups.splice(i, 1);
+      }
+
+      ctx.restore();
+    }
+
+    loadLevel(0);
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>
